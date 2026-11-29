@@ -12,7 +12,7 @@ verify in production, then PR upstream.
 - **Problem**: upstream sends Telegram only to users who linked their OpenAlgo login; there is no way to post trade updates to a (private) channel.
 - **Fix**: `TELEGRAM_CHANNEL_ID` in `.env` (`-100...` or `@name`, read on every call). `/notify` with `"channel": true` posts there through the configured bot, which must be a channel admin. Same API key check and same stopped-bot gate as user notifications; a failed channel post is logged, never put in the per-user retry queue. Markdown errors retry as plain text.
 - **Fork-only**: an addition, not a fix of upstream behaviour; no upstream issue.
-- **Verified on**: `test_telegram_channel.py` 4 pass; `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. Not yet live (needs the channel ID and a deploy to acc4).
+- **Verified on**: `test_telegram_channel.py` 4 pass; `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. **Deployed** acc4 2026-11-29 19:25 IST (`4266ba764`, git pull; backups `db/openalgo.db.bak-20261129-predeploy`, `.env.bak-20261129`), `TELEGRAM_CHANNEL_ID` set; a test post through `/notify` from the bot user returned "Posted to the channel". acc3/acc5: not needed (only acc4 posts).
 
 ## 2026-11-27 - Strategy book: fills the order-update feed never delivered are replayed from the ledger
 
@@ -21,7 +21,7 @@ verify in production, then PR upstream.
 - **Fix**: replay every tagged order of the last 14 days whose filled quantity (ledger `tradebook_fills` per orderid, else today's broker tradebook) exceeds `applied_quantity`, through the book's own `apply_fill` in first-fill order; untagged orders are never replayed (they would park as pending fills). A fill from an earlier session gets its leg's date back (`restore_leg_trade_date`) so its realized P&L does not land in today's figure. Idempotent. The feed is still the fast path; this makes the book correct without it.
 - **Fork-only** (strategy book): no upstream issue for this. The adapter not starting after a session resume is upstream code (`order_update_service` / resume path): not patched, issue draft pending the user's OK.
 - **Data repair (acc4, 2026-11-27 ~16:25 IST)**: backup `db/openalgo.db.bak-bookrepair-20261127`; 14 orders replayed by a one-off script with the same rules (23 Nov: 4 NDS; 27 Nov: 6 VwapOptionSeller, 4 NDS); one 26 Nov SENSEX order had no fill. Every other tag in 14 days matched the ledger (RS/EBP, SENSEX included). Positions now -2,557.75, no carried-valuation rows.
-- **Verified on**: `test_strategy_book_reconcile.py` 9 pass, attribution + prune tests 48 pass; on acc4 against a copy of the pre-repair db the pass replayed the same 14 orders with a result identical to the manual repair, and a second pass replayed 0.
+- **Verified on**: `test_strategy_book_reconcile.py` 9 pass, attribution + prune tests 48 pass; on acc4 against a copy of the pre-repair db the pass replayed the same 14 orders with a result identical to the manual repair, and a second pass replayed 0. **Deployed** acc4 2026-11-29 (`4266ba764`); acc3/acc5 on their next start-up.
 
 ## 2026-11-22 - Upstream sync: origin/main 2.0.3.5 merged into fork main (`2dd3a59b4`, deployed to acc4, acc3, acc5, acc1)
 
