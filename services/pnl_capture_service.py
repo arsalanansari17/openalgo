@@ -282,6 +282,13 @@ def run_daily_capture():
 
     capture_today_trades(auth_token, broker)
 
+    # With today's fills now in the ledger, book any the order-update feed
+    # missed, so the strategy book is right even on a day nobody opened
+    # Positions (services/strategy_book_reconcile.py; never raises).
+    from services.strategy_book_reconcile import reconcile_strategy_book
+
+    reconcile_strategy_book(auth_token=auth_token, broker=broker, force=True)
+
 
 class PnlCaptureScheduler:
     """Singleton scheduler, mirrors services/historify_scheduler_service.py's

@@ -857,6 +857,12 @@ def get_strategy_attribution(api_key: str, kind: str, include_m2m: bool = False)
     if not auth_token:
         return False, {"status": "error", "message": "Invalid openalgo apikey"}, 403
 
+    # Book any fills the order-update feed missed before reading the legs
+    # (throttled, never raises): see services/strategy_book_reconcile.py.
+    from services.strategy_book_reconcile import reconcile_strategy_book
+
+    reconcile_strategy_book(auth_token=auth_token, broker=broker)
+
     try:
         # An unreadable book is unknown, not empty: reporting everything as
         # unattributed would look like a healthy answer.

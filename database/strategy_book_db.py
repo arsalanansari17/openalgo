@@ -522,6 +522,87 @@ def _apply_fill_locked(
         return None
 
 
+def list_order_tags_since(since: datetime) -> list[dict]:
+    """Tagged orders created at or after ``since``, for the reconcile pass
+    (services/strategy_book_reconcile.py)."""
+    try:
+        rows = (
+            db_session.query(StrategyOrderTag)
+            .filter(StrategyOrderTag.created_at >= since)
+            .order_by(StrategyOrderTag.created_at.asc())
+            .all()
+        )
+        return [
+            {
+                "orderid": r.orderid,
+                "user_id": r.user_id,
+                "strategy": r.strategy,
+                "symbol": r.symbol,
+                "exchange": r.exchange,
+                "product": r.product,
+                "applied_quantity": float(r.applied_quantity or 0),
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+    finally:
+        db_session.remove()
+
+
+def restore_leg_trade_date(
+    user_id: str, strategy: str, symbol: str, exchange: str, product: str
+) -> bool:
+    """After a fill from an earlier session is replayed, give its leg back the
+    date of its last order instead of today's.
+
+    apply_fill stamps every fill with the current session date, so replaying a
+    23 Nov fill on 27 Nov would put 23 Nov's realized P&L in 27 Nov's
+    today_realized_pnl. Left alone when the leg has an order of its own today:
+    then today's figure is real and must stay.
+    """
+    with _fill_lock:
+        db_session.expire_all()
+        try:
+            today = _session_date()
+            tags = (
+                db_session.query(StrategyOrderTag)
+                .filter_by(
+                    user_id=user_id,
+                    strategy=strategy,
+                    symbol=symbol,
+                    exchange=exchange,
+                    product=product,
+                )
+                .all()
+            )
+            days = sorted(t.created_at.date().isoformat() for t in tags if t.created_at)
+            if not days or days[-1] >= today:
+                return False
+            leg = (
+                db_session.query(StrategyPosition)
+                .filter_by(
+                    user_id=user_id,
+                    strategy=strategy,
+                    symbol=symbol,
+                    exchange=exchange,
+                    product=product,
+                )
+                .one_or_none()
+            )
+            if leg is None or leg.trade_date != today:
+                return False
+            leg.trade_date = days[-1]
+            leg.today_realized_pnl = 0.0
+            db_session.commit()
+            return True
+        except Exception:
+            db_session.rollback()
+            logger.exception(f"Could not restore the trade date of {strategy} {symbol}")
+            return False
+        finally:
+            db_session.remove()
+
+
 def get_strategy_legs(user_id: str | None = None, strategy: str | None = None) -> list[dict]:
     """Every tracked leg, optionally narrowed to one user and/or strategy.
 

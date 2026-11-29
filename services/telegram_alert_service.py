@@ -8,6 +8,7 @@ under Gunicorn + eventlet deployments.
 """
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -351,6 +352,37 @@ class TelegramAlertService:
         except Exception as e:
             logger.exception(f"Error sending telegram alert: {e}")
             add_notification(telegram_id, message, priority=8)
+            return False
+
+    def send_channel_sync(self, message: str) -> bool:
+        """Post to the trade-updates channel set in TELEGRAM_CHANNEL_ID (fork-only,
+        SKYSHIELD_PATCHES.md 2026-11-29).
+
+        The bot must be an admin of the channel with permission to post. The ID
+        is read on every call (e.g. ``-1001234567890`` or ``@channelname``), so
+        changing it in .env needs only a restart. Unlike send_alert_sync this
+        never queues a failed message: the retry queue is keyed by user, and a
+        channel post that failed is logged instead.
+        """
+        channel = os.getenv("TELEGRAM_CHANNEL_ID", "").strip()
+        bot_token = self._get_bot_token()
+        if not channel or not bot_token:
+            logger.error("Telegram channel post skipped: no channel ID or no bot token configured")
+            return False
+        url = f"{TELEGRAM_API_BASE}/bot{bot_token}/sendMessage"
+        payload = {"chat_id": channel, "text": message, "parse_mode": "Markdown"}
+        try:
+            resp = _http_client.post(url, json=payload)
+            if resp.status_code == 400 and "can't parse entities" in resp.text:
+                payload.pop("parse_mode")
+                resp = _http_client.post(url, json=payload)
+            if resp.status_code == 200:
+                logger.info("Telegram channel post sent")
+                return True
+            logger.error(f"Telegram channel post failed: {resp.status_code} {resp.text}")
+            return False
+        except Exception:
+            logger.exception("Error posting to the Telegram channel")
             return False
 
     def send_order_alert(

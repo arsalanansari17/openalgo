@@ -62,8 +62,12 @@ notification_model = api.model(
     "Notification",
     {
         "apikey": fields.String(required=True, description="API Key"),
-        "username": fields.String(required=True, description="OpenAlgo Username"),
+        "username": fields.String(description="OpenAlgo Username (not needed with channel)"),
         "message": fields.String(required=True, description="Notification message"),
+        "channel": fields.Boolean(
+            description="Post to the channel in TELEGRAM_CHANNEL_ID instead of a user (fork-only)",
+            default=False,
+        ),
         "priority": fields.Integer(description="Priority (1-10)", default=5),
         "wait_for_delivery": fields.Boolean(
             description="Wait for delivery confirmation (default: false, returns immediately)",
@@ -502,6 +506,41 @@ class SendNotification(Resource):
                     priority = 5
             except (TypeError, ValueError):
                 priority = 5
+
+            # Fork-only (SKYSHIELD_PATCHES.md 2026-11-29): "channel": true posts to
+            # the trade-updates channel in TELEGRAM_CHANNEL_ID instead of a user.
+            if data.get("channel") is True:
+                if not message:
+                    return make_response(
+                        jsonify({"status": "error", "message": "Message is required"}), 400
+                    )
+                if not os.getenv("TELEGRAM_CHANNEL_ID", "").strip():
+                    return make_response(
+                        jsonify(
+                            {
+                                "status": "error",
+                                "message": "No Telegram channel is set up. Add TELEGRAM_CHANNEL_ID to .env and restart.",
+                            }
+                        ),
+                        400,
+                    )
+                if data.get("wait_for_delivery", False):
+                    sent = telegram_alert.send_channel_sync(message)
+                    return make_response(
+                        jsonify(
+                            {
+                                "status": "success" if sent else "error",
+                                "message": "Posted to the channel"
+                                if sent
+                                else "The channel post failed. Check that the bot is an admin of the channel.",
+                            }
+                        ),
+                        200 if sent else 502,
+                    )
+                alert_executor.submit(telegram_alert.send_channel_sync, message)
+                return make_response(
+                    jsonify({"status": "success", "message": "Channel post queued"}), 200
+                )
 
             if not username or not message:
                 return make_response(

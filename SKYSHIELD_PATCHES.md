@@ -6,6 +6,23 @@ verify in production, then PR upstream.
 
 ---
 
+## 2026-11-29 - Telegram: `/api/v1/telegram/notify` can post to a channel
+
+- **Files**: `services/telegram_alert_service.py` (`send_channel_sync`), `restx_api/telegram_bot.py` (`"channel": true` on `/notify`, `username` no longer required in the model), `test/test_telegram_channel.py`.
+- **Problem**: upstream sends Telegram only to users who linked their OpenAlgo login; there is no way to post trade updates to a (private) channel.
+- **Fix**: `TELEGRAM_CHANNEL_ID` in `.env` (`-100...` or `@name`, read on every call). `/notify` with `"channel": true` posts there through the configured bot, which must be a channel admin. Same API key check and same stopped-bot gate as user notifications; a failed channel post is logged, never put in the per-user retry queue. Markdown errors retry as plain text.
+- **Fork-only**: an addition, not a fix of upstream behaviour; no upstream issue.
+- **Verified on**: `test_telegram_channel.py` 4 pass; `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. Not yet live (needs the channel ID and a deploy to acc4).
+
+## 2026-11-27 - Strategy book: fills the order-update feed never delivered are replayed from the ledger
+
+- **Files**: `services/strategy_book_reconcile.py` (new; `plan_replay` pure, `reconcile_strategy_book` I/O, throttled to 60 s, never raises), `database/strategy_book_db.py` (`list_order_tags_since`, `restore_leg_trade_date`), `services/pnl_history_service.py` (`get_strategy_attribution` runs the pass before reading the legs), `services/pnl_capture_service.py` (`run_daily_capture` runs it, forced, after the 15:40 capture), `test/test_strategy_book_reconcile.py`.
+- **Problem**: the book tags an order at `order.placed` but books its fills only on `order.update`. On acc4 the Kotak order-update feed missed whole days: 27 Nov the morning login resumed the existing session (token unchanged) and the adapter never started, so none of 10 orders (NDS, VwapOptionSeller) was booked; 23 Nov the feed dropped 15:14:39-15:15:43 IST and the NDS roll filled at 15:15:20. A missed entry made the later exit a new opposite position (25900CE / 26100CE "open" after 25 Nov), and a carried leg closed after a gap read as `mismatch`, so the Positions page (OpenAlgo and AlgoMirror) fell back to Kotak's since-settlement P&L with an asterisk: 27 Nov showed -4,767.75 against -2,557.75 from entry; 25 Nov's two call legs -2,099.50 against -2,141.75.
+- **Fix**: replay every tagged order of the last 14 days whose filled quantity (ledger `tradebook_fills` per orderid, else today's broker tradebook) exceeds `applied_quantity`, through the book's own `apply_fill` in first-fill order; untagged orders are never replayed (they would park as pending fills). A fill from an earlier session gets its leg's date back (`restore_leg_trade_date`) so its realized P&L does not land in today's figure. Idempotent. The feed is still the fast path; this makes the book correct without it.
+- **Fork-only** (strategy book): no upstream issue for this. The adapter not starting after a session resume is upstream code (`order_update_service` / resume path): not patched, issue draft pending the user's OK.
+- **Data repair (acc4, 2026-11-27 ~16:25 IST)**: backup `db/openalgo.db.bak-bookrepair-20261127`; 14 orders replayed by a one-off script with the same rules (23 Nov: 4 NDS; 27 Nov: 6 VwapOptionSeller, 4 NDS); one 26 Nov SENSEX order had no fill. Every other tag in 14 days matched the ledger (RS/EBP, SENSEX included). Positions now -2,557.75, no carried-valuation rows.
+- **Verified on**: `test_strategy_book_reconcile.py` 9 pass, attribution + prune tests 48 pass; on acc4 against a copy of the pre-repair db the pass replayed the same 14 orders with a result identical to the manual repair, and a second pass replayed 0.
+
 ## 2026-11-22 - Upstream sync: origin/main 2.0.3.5 merged into fork main (`2dd3a59b4`, deployed to acc4, acc3, acc5, acc1)
 
 - **Files**: merge of `origin/main` (`c8b2896ca`, 153 commits since `2b52f4661`) into `main`. Hand-resolved: `broker/kotak/mapping/margin_data.py`, `frontend/src/pages/PnLTracker.tsx` (+ test), `frontend/src/config/navigation.ts`; added `database/latency_groups.py` (`PNL_HISTORY` endpoint), `frontend/package.json` (`lightweight-charts`), `frontend/src/pages/PnLTrackerBasis.test.tsx`; `frontend/dist` rebuilt.
