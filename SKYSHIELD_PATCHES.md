@@ -6,6 +6,14 @@ verify in production, then PR upstream.
 
 ---
 
+## 2026-12-07 - P&L curve (equity): `/pnl/curve` returns the open FIFO lots behind its last unrealized level
+
+- **Files**: `services/pnl_curve.py` (`build_curve` adds `open_lots`), `test/test_pnl_curve.py` (5 tests).
+- **Problem**: AlgoMirror's P&L Analysis built its open Equity rows, and the correction to the curve's last level, from the broker's holdings. Kotak keeps a sold holding in its holdings reply until settlement, so a stock exited that day was counted in unrealized while its gain was already realized from the ledger.
+- **Fix**: `build_curve` also returns `open_lots`: the lots still open at the close of the last day, one per symbol, strategy and side, with signed `quantity`, `average_cost` (the cost the curve values from), `price` (the price the last day was valued at, `None` when there was none) and `unrealized_pnl`. These come from the same FIFO as realized, so a lot is either closed or open, never both. Additive: existing fields unchanged. AlgoMirror now takes Equity open lots from here and only compares the broker's holdings with them.
+- **Fork-only**: P&L curve subsystem; no upstream issue.
+- **Verified on**: `test_pnl_curve.py` 22 pass (5 new). `test_pnl_curve_service.py::test_a_lagging_price_source_does_not_end_the_curve_before_today` fails with and without this change (date-dependent, pre-existing).
+
 ## 2026-11-29 - Telegram: `/api/v1/telegram/notify` can post to a channel
 
 - **Files**: `services/telegram_alert_service.py` (`send_channel_sync`), `restx_api/telegram_bot.py` (`"channel": true` on `/notify`, `username` no longer required in the model), `test/test_telegram_channel.py`.

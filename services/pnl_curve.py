@@ -205,7 +205,7 @@ def build_curve(
     if basis not in VALID_BASES:
         raise ValueError(f"basis must be one of {VALID_BASES}")
     if not trading_dates:
-        return {"dates": [], "by_strategy": {}, "notes": _notes()}
+        return {"dates": [], "by_strategy": {}, "open_lots": [], "notes": _notes()}
 
     first_day = trading_dates[0]
     notes = _notes()
@@ -221,6 +221,11 @@ def build_curve(
     n = len(trading_dates)
     realized: dict[str, list[float]] = {}
     unrealized: dict[str, list[float]] = {}
+    # The lots still open at the close of the last day, one row per instrument,
+    # strategy and side. The same lots the last unrealized level is made of, so
+    # a consumer that reprices them (AlgoMirror) moves exactly what the curve
+    # counted, and a lot closed by a fill is never in it.
+    open_at_end: dict[tuple, dict] = {}
 
     for key, key_fills in per_key.items():
         key_closes = closes.get(key, {})
@@ -273,6 +278,27 @@ def build_curve(
                     lot["side"] * lot["qty"] * (close - lot["cost"])
                 )
 
+        last_day = trading_dates[-1]
+        last_close = _close_on(key_closes, last_day, history)
+        for lot in [*longs, *shorts]:
+            if lot["qty"] <= _EPS:
+                continue
+            row_key = (key, lot["strategy"], lot["side"])
+            row = open_at_end.setdefault(
+                row_key,
+                {
+                    "symbol": key[0],
+                    "exchange": key[1],
+                    "strategy": lot["strategy"],
+                    "side": lot["side"],
+                    "qty": 0.0,
+                    "cost_value": 0.0,
+                    "price": last_close,
+                },
+            )
+            row["qty"] += lot["qty"]
+            row["cost_value"] += lot["qty"] * lot["cost"]
+
     names = sorted(set(realized) | set(unrealized))
     by_strategy = {
         name: {
@@ -284,9 +310,33 @@ def build_curve(
     notes["orphan_sells"] = notes["orphan_sells"][:50]
     notes["missing_close"] = sorted(set(notes["missing_close"]))
     notes["missing_base"] = sorted(set(notes["missing_base"]))
+    open_lots = [
+        {
+            "symbol": row["symbol"],
+            "exchange": row["exchange"],
+            "strategy": row["strategy"],
+            # Signed: positive long, negative short.
+            "quantity": round(row["side"] * row["qty"], 6),
+            # The cost the curve values the lots from (the fill price for
+            # actual_cost, the base close for range_start), averaged.
+            "average_cost": round(row["cost_value"] / row["qty"], 4),
+            # The price the last day was valued at; None when there was none
+            # (then the lots are not in the last unrealized level).
+            "price": row["price"],
+            "unrealized_pnl": (
+                None
+                if row["price"] is None
+                else round(row["side"] * (row["qty"] * row["price"] - row["cost_value"]), 2)
+            ),
+        }
+        for row in sorted(
+            open_at_end.values(), key=lambda r: (r["symbol"], r["strategy"], -r["side"])
+        )
+    ]
     return {
         "dates": [d.isoformat() for d in trading_dates],
         "by_strategy": by_strategy,
+        "open_lots": open_lots,
         "notes": notes,
     }
 

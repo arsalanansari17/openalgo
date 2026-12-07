@@ -245,3 +245,63 @@ def test_realized_matches_the_fifo_engine_for_a_mixed_ledger():
     ]
     fifo_total = compute_realized_pnl(trades).total_realized_pnl
     assert curve_total == pytest.approx(fifo_total)
+
+
+# --- open_lots: the lots behind the last unrealized level -------------------
+
+
+def test_open_lots_are_the_lots_left_at_the_last_close():
+    fills = [
+        fill("BUY", 10, 100, DAYS[0]),
+        fill("BUY", 10, 120, DAYS[0]),
+        fill("SELL", 15, 130, DAYS[1]),
+    ]
+    out = build_curve(fills, CLOSES, DAYS, BASE, BASIS_ACTUAL_COST)
+    assert out["open_lots"] == [
+        {
+            "symbol": "ABC",
+            "exchange": "NSE",
+            "strategy": "S",
+            "quantity": 5.0,
+            "average_cost": 120.0,
+            "price": 140,
+            "unrealized_pnl": 100.0,
+        }
+    ]
+    # The same number the last unrealized level holds.
+    assert out["by_strategy"]["S"]["unrealized"][-1] == 100.0
+
+
+def test_a_fully_sold_position_has_no_open_lot():
+    # Sold today: the realized side has it, the open lots must not.
+    fills = [fill("BUY", 10, 105, DAYS[0]), fill("SELL", 10, 145, DAYS[3])]
+    out = build_curve(fills, CLOSES, DAYS, BASE, BASIS_ACTUAL_COST)
+    assert out["open_lots"] == []
+    assert out["by_strategy"]["S"]["realized"][-1] == 400.0
+    assert out["by_strategy"]["S"]["unrealized"][-1] == 0.0
+
+
+def test_open_lots_average_several_lots_per_strategy_and_split_strategies():
+    fills = [
+        fill("BUY", 10, 100, DAYS[0], strategy="A"),
+        fill("BUY", 30, 120, DAYS[1], strategy="A"),
+        fill("BUY", 5, 130, DAYS[2], strategy="B"),
+    ]
+    out = build_curve(fills, CLOSES, DAYS, BASE, BASIS_ACTUAL_COST)
+    lots = {lot["strategy"]: lot for lot in out["open_lots"]}
+    assert lots["A"]["quantity"] == 40.0
+    assert lots["A"]["average_cost"] == 115.0
+    assert lots["A"]["unrealized_pnl"] == 40 * (140 - 115)
+    assert lots["B"]["unrealized_pnl"] == 5 * (140 - 130)
+
+
+def test_an_open_lot_with_no_price_has_no_value():
+    out = build_curve([fill("BUY", 10, 105, DAYS[0])], {}, DAYS, BASE, BASIS_ACTUAL_COST)
+    assert out["open_lots"][0]["price"] is None
+    assert out["open_lots"][0]["unrealized_pnl"] is None
+
+
+def test_open_lots_on_the_range_start_basis_use_the_base_close_as_cost():
+    out = build_curve([fill("BUY", 10, 90, date(2026, 4, 28))], CLOSES, DAYS, BASE)
+    assert out["open_lots"][0]["average_cost"] == 100.0
+    assert out["open_lots"][0]["unrealized_pnl"] == 400.0
