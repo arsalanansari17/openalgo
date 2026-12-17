@@ -6,6 +6,21 @@ verify in production, then PR upstream.
 
 ---
 
+## 2026-12-17 - acc3 data repair: two EquityBreakoutPositional legs in the strategy book (no code change)
+
+- **Files**: none. Data only, acc3 `db/openalgo.db` (`strategy_positions`, `strategy_order_tags`). Backup of every `db/*.db` taken first: `/var/tmp/acc3-db-bak-20261217/` on acc3.
+- **Problem**: AlgoMirror Holdings showed ENGINERSIN and WELSPUNLIV untagged on acc3 because `/pnl/attribution` reported a mismatch for both.
+  - ENGINERSIN: the EBP CNC leg was -362 @273.19, realized -6,479.33. The 1 Sep buy of 505 reached the ledger only by CSV import and was never in the book, so the 16 Oct sale of 505 left the leg at -505, and the 9 Dec buy of 143 took it to -362.
+  - WELSPUNLIV: the EBP leg was a stale 808 @167.87 from 17 Aug, and the 15 Dec EBP buy of 156 @291.90 (order 261215000829446, tag id 430) was never applied (`applied_quantity` 0). acc3 does not yet run the 2026-11-27 fill replay, so the missed fill stayed missed.
+  - acc4 had neither problem: its first trades in both stocks were the 9 Dec and 15 Dec buys, both applied live, and acc4 has the replay.
+- **Fix**: guarded updates, applied in one transaction, that changed exactly one row each:
+  - ENGINERSIN EBP CNC set to +143 @318.50, realized -2,932.30 (505 sold at an average of 273.19 against a cost of 279.00), trade_date 2026-12-09.
+  - WELSPUNLIV EBP CNC set to +156 @291.90, realized 0, trade_date 2026-12-15.
+  - Tag 430 set to applied 156 / 45,536.40, so a later replay cannot add the fill twice.
+  - The WELSPUNLIV RS leg (332 @256.12) was not changed.
+- **Prevention**: bring acc3 and acc5 to fork main so they run the fill replay (`4266ba764`). **Pending**: the VMs were off before it could be deployed.
+- **Verified on**: the rows were read back after the commit and hold the values above.
+
 ## 2026-12-07 - P&L curve (equity): `/pnl/curve` returns the open FIFO lots behind its last unrealized level
 
 - **Files**: `services/pnl_curve.py` (`build_curve` adds `open_lots`), `test/test_pnl_curve.py` (5 tests).
