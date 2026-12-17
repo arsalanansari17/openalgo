@@ -18,7 +18,7 @@ verify in production, then PR upstream.
   - WELSPUNLIV EBP CNC set to +156 @291.90, realized 0, trade_date 2026-12-15.
   - Tag 430 set to applied 156 / 45,536.40, so a later replay cannot add the fill twice.
   - The WELSPUNLIV RS leg (332 @256.12) was not changed.
-- **Prevention**: bring acc3 and acc5 to fork main so they run the fill replay (`4266ba764`). **Pending**: the VMs were off before it could be deployed.
+- **Prevention**: acc3 and acc5 brought to fork main (`cd5618de4`) the same day, ~16:35 IST, so they run the fill replay (`4266ba764`): `openalgo.db` and `tradebook.db` backed up to `/var/tmp/acc{3,5}-db-bak-20261217-predeploy/`, the hand-copied `services/pnl_curve.py` restored, `git merge --ff-only fork/main`, service restarted. A preview before the deploy found one unapplied fill on acc5 and none on acc3. One forced pass (`reconcile_strategy_book(force=True)`): acc3 replayed 0; acc5 replayed 1, its own missed 15 Dec WELSPUNLIV EBP buy, now +97 @291.94 (acc5 had no stale EBP leg). acc4 already ran it. The acc2 archive on acc5 is a separate checkout and was not touched.
 - **Verified on**: the rows were read back after the commit and hold the values above.
 
 ## 2026-12-07 - P&L curve (equity): `/pnl/curve` returns the open FIFO lots behind its last unrealized level
