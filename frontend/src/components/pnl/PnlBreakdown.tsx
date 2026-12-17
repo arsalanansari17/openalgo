@@ -27,7 +27,7 @@ import { showToast } from '@/utils/toast'
 import { PnlBarChart } from './PnlBarChart'
 import { PnlScripBars, type ScripBar } from './PnlScripBars'
 
-type ViewKey = 'day' | 'week' | 'month' | 'scrip'
+export type ViewKey = 'day' | 'week' | 'month' | 'scrip'
 
 const MONTH_LABELS = [
   'Jan',
@@ -74,6 +74,9 @@ interface Props {
   formatCurrency: (value: number) => string
   startDate: string
   endDate: string
+  /** The view is the page's, so the downloaded curve image can use its period. */
+  view: ViewKey
+  onViewChange: (view: ViewKey) => void
 }
 
 export function PnlBreakdown({
@@ -83,8 +86,9 @@ export function PnlBreakdown({
   formatCurrency,
   startDate,
   endDate,
+  view,
+  onViewChange: setView,
 }: Props) {
-  const [view, setView] = useState<ViewKey>('day')
   const [mode, setMode] = useState<'chart' | 'table'>('chart')
   const chartAreaRef = useRef<HTMLDivElement>(null)
   const showRealized = pnlType !== 'unrealized'
@@ -361,7 +365,12 @@ export function PnlBreakdown({
               {view === 'day' ? 'Daily' : view === 'week' ? 'Weekly' : 'Monthly'} P&L, {startDate}{' '}
               to {endDate}
             </p>
-            <PnlBarChart buckets={buckets} isDark={isDark} formatCurrency={formatCurrency} />
+            <PnlBarChart
+              buckets={buckets}
+              isDark={isDark}
+              formatCurrency={formatCurrency}
+              axisName={view === 'week' ? 'Week P&L' : view === 'month' ? 'Month P&L' : 'Day P&L'}
+            />
           </div>
         ) : view === 'month' ? (
           <div className="overflow-x-auto">

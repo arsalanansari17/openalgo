@@ -21,7 +21,11 @@ const REMOVED = 'lightweight-charts'
 // SkyShieldEdge fork: the P&L Analysis charts are fork-only and still draw with
 // lightweight-charts (see SKYSHIELD_PATCHES.md 2026-11-22). Migrate them to
 // openalgo-charts, then empty this list and drop the dependency.
-const FORK_ONLY = ['components/pnl/PnlBarChart.tsx', 'components/pnl/PnlCurvePanel.tsx']
+const FORK_ONLY = [
+  'components/pnl/PnlBarChart.tsx',
+  'components/pnl/PnlCurvePanel.tsx',
+  'lib/pnlShareImage.ts',
+]
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

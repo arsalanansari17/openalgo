@@ -6,6 +6,19 @@ verify in production, then PR upstream.
 
 ---
 
+## 2026-12-17 - P&L Analysis: headline cards, folded stats, compact left axes, postable image download
+
+- **Files**: `frontend/src/components/pnl/PnlSummary.tsx`, `PnlCurvePanel.tsx`, `PnlBarChart.tsx`, `PnlBreakdown.tsx`, `frontend/src/pages/PnlAnalysis.tsx`, new `frontend/src/lib/pnlAxis.ts`, `pnlDrawdownText.ts`, `pnlShareImage.ts`; tests `frontend/src/lib/pnlAxis.test.ts`, `frontend/src/pages/PnlAnalysis.test.tsx`; `frontend/src/lib/chart/chartEngine.test.ts` (fork-only exception list gains `lib/pnlShareImage.ts`).
+- **Problem**: the page was built for reading, not for posting. Every strategy line was drawn by default, so a screenshot named the strategies; max and current drawdown were two cards with the secondary stats always open; axis ticks read "1,20,000.00"; the image download was the chart alone with the real strategy names. Ported from AlgoMirror's P&L Analysis, changed the same day (user).
+- **Fix**:
+  - Curve: only Total is on until a legend name is clicked; the legend sits above the chart.
+  - Summary: Net P&L (2/5) and one Drawdown card (3/5) with Current beside Max, both red when negative. Win days, profit factor, average and best/worst days are folded behind a chevron in the drawdown card (`localStorage` `pnlAnalysis.moreStats`).
+  - Breakdown moved above Strategies; its Day/Week/Month choice is the page's state.
+  - Curve and bars: price axis on the left, ticks in thousands below 10 lakh, lakhs below 10 crore, crores above (`lib/pnlAxis.ts`), unit in a rotated axis title.
+  - The curve's download icon saves `lib/pnlShareImage.ts`: centred "<Segment> Algo, dates" header, the two cards, the curve with the lines that are on (strategy names as "Strategy 1, 2..."), and the Breakdown bars lined up under it.
+- **Fork-only**: P&L Analysis subsystem; no upstream issue.
+- **Verified on**: `npx tsc -b` clean; `PnlAnalysis.test.tsx` (new case: one drawdown card, stats folded and remembered, Total only, Breakdown before Strategies), `pnlAxis.test.ts`, every `src/components/pnl` and `src/lib` test pass. Full `vitest run` has failures only in files this change does not touch (`Navbar.test.tsx`, `MarginPositionsFields.test.tsx`, trading-terminal and agent viz tests); Navbar and MarginPositionsFields fail on their own too. The image layout was checked in Chrome on AlgoMirror's identical code the same day.
+
 ## 2026-12-17 - acc3 data repair: two EquityBreakoutPositional legs in the strategy book (no code change)
 
 - **Files**: none. Data only, acc3 `db/openalgo.db` (`strategy_positions`, `strategy_order_tags`). Backup of every `db/*.db` taken first: `/var/tmp/acc3-db-bak-20261217/` on acc3.

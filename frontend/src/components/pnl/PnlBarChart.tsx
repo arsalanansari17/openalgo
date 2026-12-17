@@ -1,10 +1,12 @@
 // frontend/src/components/pnl/PnlBarChart.tsx
 /**
  * Bars of a day / week / month P&L series (fork-only), green above zero and
- * red below, on the same chart library, theme and crosshair as the curve.
+ * red below, on the same chart library, theme and crosshair as the curve. The
+ * price axis is on the left in a short unit with a rotated title (lib/pnlAxis).
  */
 import { ColorType, CrosshairMode, createChart, HistogramSeries } from 'lightweight-charts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AXIS_GUTTER, AXIS_WIDTH, axisFormatter, axisUnit } from '@/lib/pnlAxis'
 import type { Bucket } from '@/lib/pnlBuckets'
 import { INK, negative, positive } from '@/lib/pnlPalette'
 import { ChartWatermark } from './ChartWatermark'
@@ -15,12 +17,13 @@ interface Props {
   buckets: Bucket[]
   isDark: boolean
   formatCurrency: (value: number) => string
+  /** Axis title before the unit, e.g. "Day P&L". */
+  axisName: string
 }
 
-export function PnlBarChart({ buckets, isDark, formatCurrency }: Props) {
+export function PnlBarChart({ buckets, isDark, formatCurrency, axisName }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const formatRef = useRef(formatCurrency)
-  formatRef.current = formatCurrency
+  const unit = useMemo(() => axisUnit([buckets.map((b) => b.value)]), [buckets])
   const [tip, setTip] = useState<{ left: number; top: number; text: string; value: number } | null>(
     null
   )
@@ -37,19 +40,26 @@ export function PnlBarChart({ buckets, isDark, formatCurrency }: Props) {
       height: HEIGHT,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: ink.text },
       grid: { vertLines: { visible: false }, horzLines: { color: grid } },
-      rightPriceScale: { borderColor: axis, scaleMargins: { top: 0.1, bottom: 0.1 } },
+      leftPriceScale: {
+        visible: true,
+        borderColor: axis,
+        minimumWidth: AXIS_WIDTH,
+        scaleMargins: { top: 0.1, bottom: 0.1 },
+      },
+      rightPriceScale: { visible: false },
       timeScale: { borderColor: axis },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { width: 1, color: axis, style: 2, labelVisible: false },
         horzLine: { width: 1, color: axis, style: 2 },
       },
-      localization: { priceFormatter: (price: number) => formatRef.current(price) },
+      localization: { priceFormatter: axisFormatter(unit) },
     })
     const bars = chart.addSeries(HistogramSeries, {
       priceLineVisible: false,
       lastValueVisible: false,
       base: 0,
+      priceScaleId: 'left',
     })
     const up = positive(isDark)
     const down = negative(isDark)
@@ -84,20 +94,46 @@ export function PnlBarChart({ buckets, isDark, formatCurrency }: Props) {
       chart.remove()
       setTip(null)
     }
-  }, [buckets, isDark])
+  }, [buckets, isDark, unit])
 
   if (buckets.length === 0) {
     return <p className="py-10 text-center text-muted-foreground">Nothing to plot</p>
   }
   return (
-    <div className="relative">
+    <div className="relative" style={{ height: HEIGHT }}>
       <ChartWatermark isDark={isDark} />
-      <div ref={containerRef} className="relative z-[1]" style={{ height: HEIGHT }} />
+      <div
+        className="text-xs text-muted-foreground"
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: 18,
+          height: HEIGHT - 28,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          writingMode: 'vertical-rl',
+          transform: 'rotate(180deg)',
+          whiteSpace: 'nowrap',
+          zIndex: 2,
+        }}
+      >
+        {axisName} ({unit.label})
+      </div>
+      <div
+        ref={containerRef}
+        className="absolute inset-y-0 right-0 z-[1]"
+        style={{ left: AXIS_GUTTER }}
+      />
       {tip && (
         <div
           className="pointer-events-none absolute z-10 rounded-md border bg-popover px-3 py-2 text-xs shadow-md"
           style={{
-            left: Math.min(tip.left + 16, (containerRef.current?.clientWidth ?? 600) - 200),
+            left: Math.min(
+              AXIS_GUTTER + tip.left + 16,
+              (containerRef.current?.clientWidth ?? 600) - 200
+            ),
             top: Math.max(tip.top - 20, 0),
           }}
         >

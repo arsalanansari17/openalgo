@@ -8,7 +8,7 @@
  */
 import { Loader2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { PnlBreakdown } from '@/components/pnl/PnlBreakdown'
+import { PnlBreakdown, type ViewKey } from '@/components/pnl/PnlBreakdown'
 import { PnlCalendarPanel } from '@/components/pnl/PnlCalendarPanel'
 import { PnlCurvePanel } from '@/components/pnl/PnlCurvePanel'
 import { PnlStrategiesPanel } from '@/components/pnl/PnlStrategiesPanel'
@@ -90,6 +90,7 @@ export default function PnlAnalysis() {
   // Alt+R puts the plot scale back to the whole range. It leaves the filters and
   // the line toggles alone.
   const [resetSignal, setResetSignal] = useState(0)
+  const [breakdownView, setBreakdownView] = useState<ViewKey>('day')
   const resetAll = useCallback(() => {
     setResetSignal((n) => n + 1)
   }, [])
@@ -199,9 +200,10 @@ export default function PnlAnalysis() {
             startDate={data.startDate}
             endDate={data.endDate}
             resetSignal={resetSignal}
+            segment={data.segment}
+            pnlType={pnlType}
+            barPeriod={breakdownView === 'scrip' ? 'day' : breakdownView}
           />
-
-          <PnlStrategiesPanel model={model} formatCurrency={formatCurrency} isDark={isDark} />
 
           <PnlBreakdown
             model={model}
@@ -210,7 +212,11 @@ export default function PnlAnalysis() {
             formatCurrency={formatCurrency}
             startDate={data.startDate}
             endDate={data.endDate}
+            view={breakdownView}
+            onViewChange={setBreakdownView}
           />
+
+          <PnlStrategiesPanel model={model} formatCurrency={formatCurrency} isDark={isDark} />
         </>
       )}
     </div>

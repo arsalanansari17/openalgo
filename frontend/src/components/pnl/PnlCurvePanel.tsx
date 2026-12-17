@@ -2,8 +2,11 @@
 /**
  * The cumulative curve of the P&L page (fork-only): total, strategies and, for
  * the combined view, the realized and unrealized parts, with the drawdown in
- * its own pane. Line toggles on the plot, a table view, a PNG download. It
- * draws from the model only; resetting is driven by `resetSignal`.
+ * its own pane. Only Total is on until a legend name is clicked. The price axis
+ * is on the left in a short unit (lib/pnlAxis) with rotated titles. The
+ * download saves the postable image of lib/pnlShareImage (cards, curve, bars,
+ * strategy names hidden). It draws from the model only; resetting is driven by
+ * `resetSignal`.
  */
 import {
   BaselineSeries,
@@ -15,7 +18,7 @@ import {
   LineSeries,
 } from 'lightweight-charts'
 import { ChevronDown, ChevronRight, Download } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -26,16 +29,32 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { AXIS_GUTTER, AXIS_WIDTH, axisFormatter, axisUnit } from '@/lib/pnlAxis'
+import type { BucketUnit } from '@/lib/pnlBuckets'
 import { cumulative, drawdown, runningMaxDrawdown, UNTAGGED } from '@/lib/pnlCurve'
 import type { PnlModel } from '@/lib/pnlModel'
 import { INK, REALIZED_COLOR, strategyColor, UNREALIZED_COLOR } from '@/lib/pnlPalette'
+import { buildShareImage } from '@/lib/pnlShareImage'
 import { cn } from '@/lib/utils'
 import { showToast } from '@/utils/toast'
-import { ChartWatermark, drawWatermark } from './ChartWatermark'
+import { ChartWatermark } from './ChartWatermark'
 
 const CURVE_PANE_HEIGHT = 380
 const DRAWDOWN_PANE_HEIGHT = 120
 const CHART_HEIGHT = CURVE_PANE_HEIGHT + DRAWDOWN_PANE_HEIGHT
+
+const VERTICAL_TITLE: CSSProperties = {
+  position: 'absolute',
+  left: 0,
+  width: 18,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  writingMode: 'vertical-rl',
+  transform: 'rotate(180deg)',
+  whiteSpace: 'nowrap',
+  zIndex: 2,
+}
 
 interface LineDef {
   name: string
@@ -53,6 +72,11 @@ interface Props {
   endDate: string
   /** Bumped by the page (Alt+R) to put the plot scale back to the whole range. */
   resetSignal: number
+  /** For the downloaded image's header and cards. */
+  segment: string
+  pnlType: 'realized' | 'unrealized' | 'combined'
+  /** The Breakdown period the image's bars use (Day when Breakdown shows scrips). */
+  barPeriod: BucketUnit
 }
 
 export function PnlCurvePanel({
@@ -61,12 +85,20 @@ export function PnlCurvePanel({
   isDark,
   title,
   startDate,
-  endDate,
   resetSignal,
+  segment,
+  pnlType,
+  barPeriod,
 }: Props) {
   const [open, setOpen] = useState(true)
   const [view, setView] = useState<'chart' | 'table'>('chart')
-  const [hiddenLines, setHiddenLines] = useState<Set<string>>(new Set())
+  // Toggles the trader has made; a line never toggled follows its default,
+  // which is Total on and every other line off.
+  const [lineOn, setLineOn] = useState<Map<string, boolean>>(new Map())
+  const isHidden = (name: string) => {
+    const set = lineOn.get(name)
+    return set === undefined ? name !== 'Total' : !set
+  }
   const [tooltip, setTooltip] = useState<{
     left: number
     top: number
@@ -78,8 +110,6 @@ export function PnlCurvePanel({
 
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
-  const formatRef = useRef(formatCurrency)
-  formatRef.current = formatCurrency
 
   const { series } = model
   const totalCum = useMemo(() => cumulative(series.total), [series])
@@ -108,6 +138,18 @@ export function PnlCurvePanel({
     return out
   }, [series, totalCum, model.strategyNames, model.coloured, model.splitLines, isDark, ink.total])
 
+  // One unit for both panes, from the lines that are on and the drawdown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: isHidden reads lineOn
+  const unit = useMemo(
+    () =>
+      axisUnit([
+        ...lines.filter((l) => !isHidden(l.name)).map((l) => l.values),
+        totalCum,
+        dd.series,
+      ]),
+    [lines, lineOn, totalCum, dd]
+  )
+
   // A reset from the page puts the scale back; the toggles stay as they are.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the signal matters
   useEffect(() => {
@@ -116,7 +158,7 @@ export function PnlCurvePanel({
     chartRef.current?.timeScale().fitContent()
   }, [resetSignal])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: lines carries series and theme; format via ref
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lines carries series and theme; isHidden reads lineOn
   useEffect(() => {
     const container = containerRef.current
     if (!open || !container || view !== 'chart' || series.dates.length === 0) return
@@ -132,19 +174,25 @@ export function PnlCurvePanel({
         panes: { enableResize: true, separatorColor: axis, separatorHoverColor: axis },
       },
       grid: { vertLines: { visible: false }, horzLines: { color: grid } },
-      rightPriceScale: { borderColor: axis, scaleMargins: { top: 0.08, bottom: 0.08 } },
+      leftPriceScale: {
+        visible: true,
+        borderColor: axis,
+        minimumWidth: AXIS_WIDTH,
+        scaleMargins: { top: 0.08, bottom: 0.08 },
+      },
+      rightPriceScale: { visible: false },
       timeScale: { borderColor: axis },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { width: 1, color: axis, style: 2, labelVisible: false },
         horzLine: { width: 1, color: axis, style: 2 },
       },
-      localization: { priceFormatter: (price: number) => formatRef.current(price) },
+      localization: { priceFormatter: axisFormatter(unit) },
     })
 
     const drawn = new Map<ISeriesApi<'Line'>, { name: string; color: string }>()
     for (const line of lines) {
-      if (hiddenLines.has(line.name)) continue
+      if (isHidden(line.name)) continue
       const s = chart.addSeries(
         LineSeries,
         {
@@ -153,6 +201,7 @@ export function PnlCurvePanel({
           priceLineVisible: false,
           lastValueVisible: false,
           crosshairMarkerRadius: 4,
+          priceScaleId: 'left',
         },
         0
       )
@@ -174,6 +223,7 @@ export function PnlCurvePanel({
         lineWidth: 2,
         priceLineVisible: false,
         lastValueVisible: false,
+        priceScaleId: 'left',
       },
       1
     )
@@ -188,6 +238,7 @@ export function PnlCurvePanel({
         priceLineVisible: false,
         lastValueVisible: false,
         crosshairMarkerVisible: false,
+        priceScaleId: 'left',
       },
       1
     )
@@ -229,56 +280,42 @@ export function PnlCurvePanel({
       chartRef.current = null
       setTooltip(null)
     }
-  }, [open, view, lines, hiddenLines, isDark, dd, mddSoFar, series.dates])
+  }, [open, view, lines, lineOn, unit, isDark, dd, mddSoFar, series.dates])
 
   const toggleLine = (name: string) =>
-    setHiddenLines((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
+    setLineOn((prev) => {
+      const next = new Map(prev)
+      next.set(name, isHidden(name))
       return next
     })
 
-  const downloadImage = () => {
-    const chart = chartRef.current
-    if (!chart) return
+  const downloadImage = async () => {
     try {
-      const shot = chart.takeScreenshot()
-      const band = 56
-      const out = document.createElement('canvas')
-      out.width = shot.width
-      out.height = shot.height + band
-      const ctx = out.getContext('2d')
-      if (!ctx) return
-      ctx.fillStyle = isDark ? '#0b0b0b' : '#ffffff'
-      ctx.fillRect(0, 0, out.width, out.height)
-      ctx.fillStyle = isDark ? '#ffffff' : '#0b0b0b'
-      ctx.font = 'bold 16px sans-serif'
-      ctx.fillText(`${title}  ${startDate} to ${endDate}`, 12, 22)
-      ctx.font = '13px sans-serif'
-      let x = 12
-      for (const line of lines.filter((l) => !hiddenLines.has(l.name))) {
-        ctx.fillStyle = line.color
-        ctx.fillRect(x, 36, 10, 10)
-        ctx.fillStyle = isDark ? '#c3c2b7' : '#52514e'
-        const label = `${line.name}  ${formatCurrency(line.values[line.values.length - 1] ?? 0)}`
-        ctx.fillText(label, x + 16, 46)
-        x += 16 + ctx.measureText(label).width + 18
+      const shown = lines.filter((l) => !isHidden(l.name))
+      const blob = await buildShareImage({
+        model,
+        pnlType,
+        segment,
+        startDate,
+        curveTitle: title,
+        lines: shown.length ? shown : lines.slice(0, 1),
+        barPeriod,
+        isDark,
+        formatCurrency,
+      })
+      if (!blob) {
+        showToast.error('Nothing to save for these filters', 'system')
+        return
       }
-      drawWatermark(ctx, isDark, out.width / 2, band + shot.height / 2)
-      ctx.drawImage(shot, 0, band)
-      out.toBlob((blob) => {
-        if (!blob) return
-        const url = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = `PnL_Curve_${new Date().toISOString().slice(0, 10)}.png`
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-        URL.revokeObjectURL(url)
-        showToast.success('Chart saved', 'system')
-      }, 'image/png')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `PnL_Analysis_${new Date().toISOString().slice(0, 10)}.png`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      showToast.success('Image saved', 'system')
     } catch {
       showToast.error('Could not save the chart image', 'system')
     }
@@ -315,6 +352,7 @@ export function PnlCurvePanel({
               onClick={downloadImage}
               disabled={view !== 'chart'}
               aria-label="Download the chart as an image"
+              title="Download image"
             >
               <Download className="h-4 w-4" />
             </Button>
@@ -343,42 +381,58 @@ export function PnlCurvePanel({
             </p>
           ) : view === 'chart' ? (
             <>
-              <div className="relative">
+              <div className="mb-2 flex flex-wrap gap-1">
+                {lines.map((line) => {
+                  const off = isHidden(line.name)
+                  return (
+                    <button
+                      key={line.name}
+                      type="button"
+                      aria-pressed={!off}
+                      onClick={() => toggleLine(line.name)}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-full border bg-background/80 px-2 py-0.5 text-xs transition-opacity',
+                        off && 'opacity-40'
+                      )}
+                    >
+                      <span
+                        className="inline-block h-2 w-2 rounded-full"
+                        style={{ backgroundColor: line.color }}
+                      />
+                      {line.name === UNTAGGED ? 'Untagged' : line.name}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="relative" style={{ height: CHART_HEIGHT }}>
                 <ChartWatermark isDark={isDark} />
                 <div
-                  ref={containerRef}
-                  className="relative z-[1]"
-                  style={{ height: CHART_HEIGHT }}
-                />
-                <div className="absolute left-2 top-2 z-10 flex max-w-[85%] flex-wrap gap-1">
-                  {lines.map((line) => {
-                    const off = hiddenLines.has(line.name)
-                    return (
-                      <button
-                        key={line.name}
-                        type="button"
-                        aria-pressed={!off}
-                        onClick={() => toggleLine(line.name)}
-                        className={cn(
-                          'flex items-center gap-1.5 rounded-full border bg-background/80 px-2 py-0.5 text-xs backdrop-blur-sm transition-opacity',
-                          off && 'opacity-40'
-                        )}
-                      >
-                        <span
-                          className="inline-block h-2 w-2 rounded-full"
-                          style={{ backgroundColor: line.color }}
-                        />
-                        {line.name === UNTAGGED ? 'Untagged' : line.name}
-                      </button>
-                    )
-                  })}
+                  className="text-xs text-muted-foreground"
+                  style={{ ...VERTICAL_TITLE, top: 0, height: CURVE_PANE_HEIGHT }}
+                >
+                  Cumulative P&L ({unit.label})
                 </div>
+                <div
+                  className="text-xs text-muted-foreground"
+                  style={{
+                    ...VERTICAL_TITLE,
+                    top: CURVE_PANE_HEIGHT,
+                    height: DRAWDOWN_PANE_HEIGHT,
+                  }}
+                >
+                  Drawdown ({unit.label})
+                </div>
+                <div
+                  ref={containerRef}
+                  className="absolute inset-y-0 right-0 z-[1]"
+                  style={{ left: AXIS_GUTTER }}
+                />
                 {tooltip && (
                   <div
                     className="pointer-events-none absolute z-10 rounded-md border bg-popover px-3 py-2 text-xs shadow-md"
                     style={{
                       left: Math.min(
-                        tooltip.left + 16,
+                        AXIS_GUTTER + tooltip.left + 16,
                         (containerRef.current?.clientWidth ?? 600) - 220
                       ),
                       top: Math.max(tooltip.top - 20, 0),

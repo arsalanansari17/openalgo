@@ -125,6 +125,44 @@ describe('PnlAnalysis', () => {
     expect(screen.getAllByText('EquityBreakoutPositional').length).toBeGreaterThan(0)
   })
 
+  it('shows one drawdown card, folds the secondary stats and draws only Total at first', async () => {
+    window.localStorage.removeItem('pnlAnalysis.moreStats')
+    window.history.pushState(
+      {},
+      '',
+      '/pnl?segment=equity&type=combined&start=2026-05-01&end=2026-05-31'
+    )
+    render(<PnlAnalysis />)
+    await userEvent.click(screen.getByRole('button', { name: /fetch the p&l report/i }))
+    await screen.findByText('Drawdown')
+
+    // Current and Max in one card; no separate Max drawdown card.
+    const ddCard = screen.getByText('Drawdown').closest('[data-slot="card"]') as HTMLElement
+    expect(within(ddCard).getByText('Current')).toBeInTheDocument()
+    expect(within(ddCard).getByText('Max')).toBeInTheDocument()
+
+    // Win days and the rest are folded until the chevron is clicked, and the
+    // choice is remembered.
+    expect(screen.queryByText('Average win / loss day')).not.toBeInTheDocument()
+    await userEvent.click(within(ddCard).getByRole('button', { name: 'More stats' }))
+    expect(screen.getByText('Average win / loss day')).toBeInTheDocument()
+    expect(window.localStorage.getItem('pnlAnalysis.moreStats')).toBe('open')
+
+    // Only Total is on; strategy lines stay in the legend, off.
+    const legend = screen.getByRole('button', { name: 'Total', pressed: true })
+    expect(legend).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'EquityBreakoutPositional', pressed: false })
+    ).toBeInTheDocument()
+
+    // Breakdown comes before Strategies.
+    const breakdown = screen.getByText('Breakdown')
+    const strategies = screen.getByText('Strategies')
+    expect(
+      breakdown.compareDocumentPosition(strategies) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it('shows only the strategies the Filters dialog lets through', async () => {
     window.history.pushState(
       {},
