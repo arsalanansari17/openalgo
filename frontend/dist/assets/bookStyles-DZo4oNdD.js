@@ -1,0 +1,1 @@
+var e=`max-lg:sticky max-lg:z-10`;`${e}`,`${e}`;function t(e){return e>0?`text-profit`:e<0?`text-loss`:`text-foreground`}export{t};

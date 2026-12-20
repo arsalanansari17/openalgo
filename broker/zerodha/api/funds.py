@@ -65,21 +65,17 @@ def get_margin_data(auth_token):
             ]
         )
 
-        # "availablecash" must be the actual free cash balance, not total
-        # margin. Kite's own available.cash field has been observed to
-        # intermittently report 0 for a funded account (see GitHub issue
-        # #1582 discussion) -- but deriving it as net + debits - collateral
-        # doesn't work either: net = opening_balance - debits + collateral
-        # (Kite's own identity), so substituting cancels debits and
-        # collateral out exactly, leaving net + debits - collateral =
-        # opening_balance every time. That's the account's static
-        # start-of-day balance, not live cash -- verified against two raw
-        # margins snapshots from the same account on the same day, six
-        # hours apart: opening_balance stayed frozen at 408,451.40 in both,
-        # while real cash moved from 21,984.56 to 411,415.40.
-        # available.live_balance is the field that's actually correct in
-        # both snapshots and tracks real intraday usage -- use that
-        # directly instead of reconstructing from net/debits/collateral.
+        # "availablecash" is the cash free right now: Kite's
+        # available.live_balance ("Current available balance"), which is what
+        # the Kite Funds page shows as "Available cash". It drops as margin is
+        # blocked from cash and comes back when it is released (#2137).
+        #
+        # It was derived as net + debits - collateral (#1582). Kite's net is
+        # cash + collateral - debits, so that formula always returned
+        # available.cash, the start-of-day balance plus same-day pay-in, and
+        # never moved with margin use: 594.90 against Kite's 583.50 with 11.40
+        # blocked. live_balance is a different field from available.cash,
+        # which #1582 reported as sometimes reading 0.
         total_available_margin = sum(
             [
                 margin_data["data"]["commodity"]["available"]["live_balance"],

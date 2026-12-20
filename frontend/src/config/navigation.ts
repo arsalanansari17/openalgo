@@ -12,13 +12,14 @@ import {
   FileBarChart,
   FileStack,
   FileText,
+  PieChart,
   FlaskConical,
   Gauge,
   Key,
   Layers,
   LayoutDashboard,
   type LucideIcon,
-  PieChart,
+  MonitorSmartphone,
   Search,
   Settings,
   TrendingUp,
@@ -35,14 +36,6 @@ export interface NavItem {
   /** Served by Flask (not a React route): render as a full-page link. */
   external?: boolean
   /**
-   * Sub-items shown in a dropdown instead of navigating directly on click
-   * (fork-only "Reports" grouping - see openalgo's SKYSHIELD_PATCHES.md).
-   * `href` is still required above even when `children` is set, so every
-   * item keeps a single consistent shape for isActiveRoute/tests - it is
-   * simply never rendered as a direct link when children are present.
-   */
-  children?: NavItem[]
-  /**
    * Desktop navbar only: below this Tailwind breakpoint the item leaves the
    * bar and is listed under More instead. Items without it always stay.
    */
@@ -53,47 +46,26 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/orderbook', label: 'Orderbook', icon: ClipboardList },
+  { href: '/tradebook', label: 'Tradebook', icon: FileText, collapseBelow: 'lg' },
+  // Fork-only (SKYSHIELD_PATCHES.md): the consolidated multi-day P&L report.
+  { href: '/pnl', label: 'P&L Analysis', icon: PieChart, collapseBelow: 'lg' },
   { href: '/positions', label: 'Positions', icon: TrendingUp },
-  { href: '/trading', label: 'Trading', icon: CandlestickChart },
-  { href: '/platforms', label: 'Platforms', icon: Layers },
-  { href: '/strategy', label: 'Strategies', icon: Boxes },
-  { href: '/logs', label: 'Logs', icon: FileBarChart },
-  { href: '/tools', label: 'Tools', icon: Wrench },
-  // Fork-only (SKYSHIELD_PATCHES.md): a dropdown grouping report-style
-  // pages, mirroring Zerodha Console's own "Reports" menu (Tradebook, P&L,
-  // ...). Tradebook moved here from its own top-level slot; P&L is the new
-  // consolidated multi-day P&L report. href is a placeholder - clicking the
-  // trigger opens the dropdown rather than navigating to /reports directly.
-  {
-    href: '/reports',
-    label: 'Reports',
-    icon: BarChart3,
-    children: [
-      { href: '/tradebook', label: 'Tradebook', icon: FileText },
-      { href: '/pnl', label: 'P&L Analysis', icon: PieChart },
-    ],
-  },
+  { href: '/trading', label: 'Trading', icon: CandlestickChart, collapseBelow: 'lg' },
+  { href: '/agent', label: 'Agent', icon: Bot, collapseBelow: 'lg' },
+  { href: '/platforms', label: 'Platforms', icon: Layers, collapseBelow: 'xl' },
+  { href: '/strategy', label: 'Strategies', icon: Boxes, collapseBelow: 'xl' },
+  { href: '/logs', label: 'Logs', icon: FileBarChart, collapseBelow: 'xl' },
+  { href: '/tools', label: 'Tools', icon: Wrench, collapseBelow: 'xl' },
 ]
 
-// Items shown in mobile bottom navigation
+// Items shown in mobile bottom navigation, before its Menu button. Tradebook
+// is reached from Menu, so Trading fits in the bar.
 export const bottomNavItems: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/orderbook', label: 'Orderbook', icon: ClipboardList },
-  { href: '/tradebook', label: 'Tradebook', icon: FileText },
   { href: '/positions', label: 'Positions', icon: TrendingUp },
+  { href: '/trading', label: 'Trading', icon: CandlestickChart },
 ]
-
-// Paths in bottom nav (for filtering mobile sheet items)
-const bottomNavPaths = bottomNavItems.map((item) => item.href)
-
-// Secondary items for mobile sheet (items not in bottom nav). A group with
-// children (e.g. Reports) is flattened into its children rather than shown
-// as its own entry - the mobile sheet renders every row as a direct link,
-// with no nested-dropdown affordance like the desktop navbar has, so
-// linking to a group's own placeholder href would 404.
-export const mobileSheetItems: NavItem[] = navItems
-  .flatMap((item) => item.children ?? [item])
-  .filter((item) => !bottomNavPaths.includes(item.href))
 
 // Profile dropdown menu items
 export const profileMenuItems: NavItem[] = [
@@ -103,11 +75,8 @@ export const profileMenuItems: NavItem[] = [
   // main navbar on that understanding and a test pins the adjacency, so a new
   // entry goes after it rather than between the two.
   { href: '/action-center', label: 'Action Center', icon: Bell },
-  // Agent Config is NOT here. It lives under /admin with the other
-  // configuration surfaces. The chat header carries its own settings control,
-  // so a configured /agent still has a route back to its settings without this
-  // menu holding one.
-  { href: '/agent', label: 'Agent', icon: Bot },
+  // Phones and TVs signed in with a code; opens before a broker login.
+  { href: '/devices', label: 'Connected devices', icon: MonitorSmartphone },
   { href: '/master-contract', label: 'Master Contract', icon: FileStack },
   // One entry for every alert channel. /alerts links to the Telegram,
   // WhatsApp, Slack and Discord pages, so none needs an entry of its own.
@@ -133,4 +102,96 @@ export const externalLinks = {
 // Every nav item is a leaf route, so an exact match is all that is needed.
 export function isActiveRoute(pathname: string, href: string): boolean {
   return pathname === href
+}
+
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+// Looked up rather than restated, so a group can never carry a label, icon or
+// path that differs from the menus above.
+function entry(href: string): NavItem {
+  const item = [...navItems, ...profileMenuItems].find((candidate) => candidate.href === href)
+  if (!item) throw new Error(`No navigation entry for ${href}`)
+  return item
+}
+
+/**
+ * Every destination of the navbar and the profile menu, plus Docs, regrouped
+ * for the side rail and the phone menu. Holdings and Leverage are listed
+ * unconditionally here; `useNavGroups` drops whatever `useProfileMenuItems`
+ * drops, so the broker's capabilities are decided in one place.
+ */
+export const navGroups: NavGroup[] = [
+  { label: 'Home', items: [entry('/dashboard')] },
+  {
+    label: 'Books',
+    items: [
+      entry('/positions'),
+      entry('/orderbook'),
+      entry('/tradebook'),
+      entry('/pnl'),
+      entry('/holdings'),
+      entry('/pnl-tracker'),
+      entry('/action-center'),
+    ],
+  },
+  { label: 'Terminals', items: [entry('/trading'), entry('/scalping'), entry('/agent')] },
+  { label: 'Tools', items: [entry('/tools')] },
+  {
+    label: 'Automate',
+    items: [
+      entry('/strategy'),
+      entry('/python'),
+      entry('/flow'),
+      entry('/platforms'),
+      entry('/alerts'),
+    ],
+  },
+  {
+    label: 'Data',
+    items: [entry('/historify'), entry('/search/token'), entry('/master-contract')],
+  },
+  {
+    label: 'System',
+    items: [
+      entry('/logs'),
+      entry('/sandbox'),
+      entry('/apikey'),
+      entry('/devices'),
+      entry('/leverage'),
+      entry('/admin'),
+      entry('/profile'),
+      { ...externalLinks.docs, external: true },
+    ],
+  },
+]
+
+/** A link that leaves OpenAlgo for another site, opened in a new tab. */
+export function isOffsite(item: NavItem): boolean {
+  return /^https?:\/\//.test(item.href)
+}
+
+/**
+ * The entry a page belongs to, for drawing it as the current place: its own
+ * entry, else the one whose path is the longest prefix of the page's (Live
+ * Logs under Logs), else Tools for a page the Tools hub lists. Only an exact
+ * match is the current page for assistive technology (`isActiveRoute`); this
+ * is the look alone.
+ */
+export function navSection(
+  pathname: string,
+  items: NavItem[],
+  toolHrefs: readonly string[] = []
+): NavItem | undefined {
+  let best: NavItem | undefined
+  for (const item of items) {
+    if (isOffsite(item)) continue
+    const inside = pathname === item.href || pathname.startsWith(`${item.href}/`)
+    if (inside && (!best || item.href.length > best.href.length)) best = item
+  }
+  if (best) return best
+  const inTools = toolHrefs.some((href) => pathname === href || pathname.startsWith(`${href}/`))
+  return inTools ? items.find((item) => item.href === '/tools') : undefined
 }

@@ -66,7 +66,8 @@ interface HoldingOrderIntent {
 
 /** Free + T1 + pledged — the total held quantity, not just the freely-sellable portion. */
 function totalQty(holding: Holding): number {
-  return (holding.quantity || 0) + (holding.t1_quantity || 0) + (holding.pledged_quantity || 0)
+  // quantity already includes T1 and pledged shares (upstream 2.0.4.x); they are shown as badges only.
+  return holding.quantity || 0
 }
 
 /** Zerodha-style quantity cell: T1/Pledged badges before the free quantity, omitted when zero. */
