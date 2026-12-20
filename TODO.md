@@ -13,6 +13,8 @@ never `origin` (upstream). Rollback branch on the fork: `upgrade-main-2026-09-27
 
 ### Do next
 
+- [ ] **Port the fork's book pages onto upstream's new design** (2026-12-20). The 2.0.4.4 sync kept our Holdings, OrderBook, TradeBook, Positions and PnLTracker pages as they were; upstream rebuilt them on `components/books-a` (phone rows, stat strips). Our strategy attribution, allocation basis, tagging and filters live on the old versions, and the Reports dropdown was dropped (P&L Analysis is a flat nav item). Next action: re-apply each fork feature onto the new page, one page at a time, then delete the old copies.
+
 - [ ] **Holdings allocation should include cash** (2026-12-20, user). `frontend/src/pages/Holdings.tsx` weights each holding by holdings value only; make it value / (holdings value + account cash from funds). Same rule as AlgoMirror (which sums all accounts' cash in the combined view; Algomirror TODO 2026-12-20). Cash = funds `availablecash` (Kotak: `CollateralValue`, the opening cash balance, not reduced by open positions; pledged `collateral` excluded). Next action: patch, log in SKYSHIELD_PATCHES.md, deploy to every VM.
 
 - [x] **Deploy the fill replay to acc3 and acc5** (2026-12-17). DONE 2026-12-17 ~16:35 IST: both at `cd5618de4` (backups `/var/tmp/acc{3,5}-db-bak-20261217-predeploy/`), restarted, one forced pass: acc3 replayed 0, acc5 replayed 1 (its missed 15 Dec WELSPUNLIV EBP buy of 97). See SKYSHIELD_PATCHES.md 2026-12-17.

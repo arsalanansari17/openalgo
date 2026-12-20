@@ -13,7 +13,7 @@ verify in production, then PR upstream.
 - **Took upstream**: Zerodha `availablecash` (`live_balance`, same as our earlier patch); Zerodha holdings `quantity` is now the total (free + T1 + pledged), so Holdings.tsx no longer adds `t1_quantity`/`pledged_quantity` on top; `Navbar.tsx` and `navigation.ts` (the Reports dropdown is gone, P&L Analysis is a flat item next to Tradebook).
 - **Behaviour change for the bot**: Kotak `availablecash` is now `Net - Collateral`: it includes same-day deposits and falls as margin is used (upstream #2224, #2424). It closes the 2026-10-15 same-day-deposit item.
 - **New in this release**: Kotak place-order recovers a lost reply by its tag (#2530); sandbox charges; NFO/BFO close at 15:45 migration; OpenAlgo update check (`OPENALGO_UPDATE_CHECK`, default on); SDK 2.4.1, openscript 0.9.0, new `keyring` stack.
-- **Verified on**: local only: `tsc`, `npm run build`, pytest subset (zerodha/upstox/kotak/holdings/funds/pnl/navigation) green except `test_telegram_bot`/`test_telegram_startup` (Windows, no asyncio plugin/eventlet) and upstream's own `test_position_read_failure.py` (`KeyError: 'sahi'` at collection). Not deployed.
+- **Verified on**: local: `tsc`, `npm run build`, pytest subset (zerodha/upstox/kotak/holdings/funds/pnl/navigation) green except `test_telegram_bot`/`test_telegram_startup` (Windows, no asyncio plugin/eventlet) and upstream's own `test_position_read_failure.py` (`KeyError: 'sahi'` at collection). Deployed 2026-12-20 at `b3330360a` to all three production instances (db backup first, `uv` install, 50/50 migrations, clean logs, site answering, Kotak `funds()` unchanged with no margin in use, broker login ran after the upgrade).
 
 ## 2026-12-20 - Holdings: Allocation counts the account's cash
 
