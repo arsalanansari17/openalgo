@@ -15,6 +15,7 @@ import { render, screen, userEvent, waitFor } from '@/test/test-utils'
 const mocks = vi.hoisted(() => ({
   getHoldings: vi.fn(),
   getStrategyAttribution: vi.fn(),
+  getFunds: vi.fn(),
 }))
 
 vi.mock('@/api/trading', async (importOriginal) => {
@@ -24,6 +25,7 @@ vi.mock('@/api/trading', async (importOriginal) => {
     tradingApi: {
       getHoldings: mocks.getHoldings,
       getStrategyAttribution: mocks.getStrategyAttribution,
+      getFunds: mocks.getFunds,
     },
   }
 })
@@ -111,7 +113,9 @@ const ATTRIBUTION = {
   },
 }
 
-async function renderHoldings(attribution: unknown) {
+async function renderHoldings(attribution: unknown, cash: string | null = null) {
+  if (cash === null) mocks.getFunds.mockRejectedValue(new Error('no funds'))
+  else mocks.getFunds.mockResolvedValue({ status: 'success', data: { availablecash: cash } })
   mocks.getHoldings.mockResolvedValue({
     status: 'success',
     data: { holdings: [INFY, TCS], statistics: STATS },
@@ -140,6 +144,20 @@ describe('Holdings strategy filter (fork page)', () => {
     expect(screen.getByText('INFY')).toBeInTheDocument()
     expect(screen.getByText('TCS')).toBeInTheDocument()
     expect(screen.getAllByText(/12,000/).length).toBeGreaterThan(0)
+  })
+
+  it('weights allocation over holdings plus the account cash', async () => {
+    // Current 160,000 + 62,000 = 222,000; with 78,000 cash the base is 300,000.
+    await renderHoldings(ATTRIBUTION, '78000.00')
+    await waitFor(() => expect(screen.getByText('53.33%')).toBeInTheDocument())
+    expect(screen.getByText('20.67%')).toBeInTheDocument()
+  })
+
+  it('weights allocation over holdings alone when funds cannot be read', async () => {
+    await renderHoldings(ATTRIBUTION)
+    // 160,000 / 222,000 and 62,000 / 222,000
+    expect(screen.getByText('72.07%')).toBeInTheDocument()
+    expect(screen.getByText('27.93%')).toBeInTheDocument()
   })
 
   it('narrows to a strategy: its quantity and cost, and totals of just those rows', async () => {

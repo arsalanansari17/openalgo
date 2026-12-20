@@ -6,6 +6,14 @@ verify in production, then PR upstream.
 
 ---
 
+## 2026-12-20 - Holdings: Allocation counts the account's cash
+
+- **Files**: `frontend/src/pages/Holdings.tsx`; test `frontend/src/pages/Holdings.test.tsx`; rebuilt `frontend/dist`.
+- **Problem**: Allocation weighted each holding against the other holdings only, so a portfolio half in cash still showed 100% across its stocks (user, 20 Dec; same change made in AlgoMirror's Holdings, which sums every shown account's cash).
+- **Fix**: the page reads `/funds` in the background on each holdings fetch (never delaying the holdings; a failure or a zero keeps the last cash, none yet leaves allocation over holdings alone, as before) and adds `availablecash` to the base: holding value / (all holdings + cash), on either basis (labels now "Current Value + Cash" / "Invested Value + Cash"). For Kotak `availablecash` is `CollateralValue`, the opening cash balance, which does not drop when a position is opened (see `broker/kotak/api/funds.py`); pledged `collateral` is not added, it is the held shares. A strategy view leaves cash out (a strategy's share of the holdings has no cash of its own).
+- **Upstream**: the Holdings page is upstream code and this does not unblock trading, so it is a deliberate exception to the patch rule, made at the user's request (20 Dec). Expect a merge conflict in `Holdings.tsx` on the next upstream sync; no upstream issue (not a bug).
+- **Verified on**: `npx tsc --noEmit` clean; `Holdings.test.tsx` 10/10 (2 new: 78,000 cash gives 53.33% / 20.67%; funds failing gives 72.07% / 27.93%). Not yet deployed.
+
 ## 2026-12-17 - P&L Analysis: headline cards, folded stats, compact left axes, postable image download
 
 - **Files**: `frontend/src/components/pnl/PnlSummary.tsx`, `PnlCurvePanel.tsx`, `PnlBarChart.tsx`, `PnlBreakdown.tsx`, `frontend/src/pages/PnlAnalysis.tsx`, new `frontend/src/lib/pnlAxis.ts`, `pnlDrawdownText.ts`, `pnlShareImage.ts`; tests `frontend/src/lib/pnlAxis.test.ts`, `frontend/src/pages/PnlAnalysis.test.tsx`; `frontend/src/lib/chart/chartEngine.test.ts` (fork-only exception list gains `lib/pnlShareImage.ts`).

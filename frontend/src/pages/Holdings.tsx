@@ -124,6 +124,11 @@ export default function Holdings() {
   const formatCurrency = useMemo(() => makeFormatCurrency(user?.broker), [user?.broker])
   const [holdings, setHoldings] = useState<Holding[]>([])
   const [stats, setStats] = useState<HoldingsStats | null>(null)
+  // The account's cash (funds availablecash; for Kotak the opening cash balance,
+  // which does not drop when a position is opened). Allocation is a share of
+  // holdings plus this cash. Null until funds answer: then allocation is over
+  // holdings alone, as before.
+  const [cash, setCash] = useState<number | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -269,10 +274,14 @@ export default function Holdings() {
         current: qty * ltp,
       }
     })
-    const totalBasis = withValues.reduce(
-      (sum, h) => sum + (allocationBasis === 'invested' ? h.invested : h.current),
-      0
-    )
+    // Cash counts only for the whole account: a strategy's share of the holdings
+    // has no cash of its own.
+    const cashPart = strategyFilter === 'all' ? (cash ?? 0) : 0
+    const totalBasis =
+      withValues.reduce(
+        (sum, h) => sum + (allocationBasis === 'invested' ? h.invested : h.current),
+        0
+      ) + cashPart
     return withValues.map((holding) => {
       const basisValue = allocationBasis === 'invested' ? holding.invested : holding.current
       return {
@@ -280,7 +289,7 @@ export default function Holdings() {
         allocation: totalBasis > 0 ? (basisValue / totalBasis) * 100 : 0,
       }
     })
-  }, [scopedHoldings, allocationBasis])
+  }, [scopedHoldings, allocationBasis, cash, strategyFilter])
 
   // Filtering happens after allocation is computed against the full
   // portfolio, so a filtered view's percentages still add up meaningfully
@@ -422,6 +431,17 @@ export default function Holdings() {
       if (showRefresh) setIsRefreshing(true)
 
       try {
+        // Funds in the background: they only feed Allocation, so they never hold the
+        // holdings up. A failure or a zero (a logged-out broker) keeps the last cash.
+        void Promise.resolve()
+          .then(() => tradingApi.getFunds(apiKey))
+          .then((funds) => {
+            const available = Number(funds?.data?.availablecash)
+            if (funds?.status === 'success' && Number.isFinite(available) && available > 0) {
+              setCash(available)
+            }
+          })
+          .catch(() => {})
         const response = await tradingApi.getHoldings(apiKey)
         if (response.status === 'success' && response.data) {
           setHoldings(response.data.holdings || [])
@@ -706,8 +726,8 @@ export default function Holdings() {
                   </Label>
                   <div className="flex flex-wrap gap-2">
                     {[
-                      { value: 'current', label: 'Current Value' },
-                      { value: 'invested', label: 'Invested Value' },
+                      { value: 'current', label: 'Current Value + Cash' },
+                      { value: 'invested', label: 'Invested Value + Cash' },
                     ].map((opt) => (
                       <Button
                         key={opt.value}
@@ -725,8 +745,11 @@ export default function Holdings() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {allocationBasis === 'current'
-                      ? 'Weight by market value today (qty × LTP).'
-                      : 'Weight by cost basis (qty × avg. price).'}
+                      ? 'Market value today (qty × LTP)'
+                      : 'Cost (qty × avg. price)'}{' '}
+                    over all holdings plus the account&apos;s cash
+                    {cash !== null ? ` (${cash.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })})` : ''}.
+                    A strategy view leaves cash out.
                   </p>
                 </div>
               </div>
