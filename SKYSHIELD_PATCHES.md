@@ -59,6 +59,14 @@ verify in production, then PR upstream.
 - **Fork-only**: P&L curve subsystem; no upstream issue.
 - **Verified on**: `test_pnl_curve.py` 22 pass (5 new). `test_pnl_curve_service.py::test_a_lagging_price_source_does_not_end_the_curve_before_today` fails with and without this change (date-dependent, pre-existing).
 
+## 2026-12-21 - Telegram channel posts return their message id and can reply to an earlier post
+
+- **Files**: `services/telegram_alert_service.py` (`send_channel_sync` returns the id, takes `reply_to_message_id`), `restx_api/telegram_bot.py` (`/notify` accepts `reply_to_message_id`, answers with `message_id` when `wait_for_delivery` is set), `test/test_telegram_channel.py`.
+- **Problem**: a channel post gave back only success or failure, so a later post could not be linked to the one it follows (for example an exit to its entry).
+- **Fix**: `send_channel_sync` returns the Telegram `message_id` (`None` when nothing was posted; `0` if Telegram accepted it but sent no id, so callers test `is not None`). With `reply_to_message_id` the post is sent with `reply_parameters` and `allow_sending_without_reply`, so a deleted target posts as a plain message instead of failing. A non-integer, boolean or non-positive target is ignored. The reply field survives the Markdown retry. `/notify` with `"channel": true, "wait_for_delivery": true` returns `message_id`; the queued path still returns no id.
+- **Fork-only**: extends the channel feature above; no upstream issue.
+- **Verified on**: `test_telegram_channel.py` 8 pass (4 new), `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. Not deployed yet.
+
 ## 2026-11-29 - Telegram: `/api/v1/telegram/notify` can post to a channel
 
 - **Files**: `services/telegram_alert_service.py` (`send_channel_sync`), `restx_api/telegram_bot.py` (`"channel": true` on `/notify`, `username` no longer required in the model), `test/test_telegram_channel.py`.

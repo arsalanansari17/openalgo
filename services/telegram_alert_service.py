@@ -370,23 +370,38 @@ class TelegramAlertService:
             add_notification(telegram_id, message, priority=8)
             return False
 
-    def send_channel_sync(self, message: str) -> bool:
+    def send_channel_sync(
+        self, message: str, reply_to_message_id: int | None = None
+    ) -> int | None:
         """Post to the trade-updates channel set in TELEGRAM_CHANNEL_ID (fork-only,
-        SKYSHIELD_PATCHES.md 2026-11-29).
+        SKYSHIELD_PATCHES.md 2026-11-29, message ids 2026-12-21).
+
+        Returns the id of the posted message, or None when nothing was posted
+        (0 if Telegram accepted it but its reply carried no id). Test the result
+        with ``is not None``, not for truthiness.
 
         The bot must be an admin of the channel with permission to post. The ID
         is read on every call (e.g. ``-1001234567890`` or ``@channelname``), so
         changing it in .env needs only a restart. Unlike send_alert_sync this
         never queues a failed message: the retry queue is keyed by user, and a
         channel post that failed is logged instead.
+
+        ``reply_to_message_id`` posts the message as a reply to an earlier one
+        in the channel. A target that no longer exists does not fail the post
+        (``allow_sending_without_reply``): it goes out as a plain message.
         """
         channel = os.getenv("TELEGRAM_CHANNEL_ID", "").strip()
         bot_token = self._get_bot_token()
         if not channel or not bot_token:
             logger.error("Telegram channel post skipped: no channel ID or no bot token configured")
-            return False
+            return None
         url = f"{TELEGRAM_API_BASE}/bot{bot_token}/sendMessage"
         payload = {"chat_id": channel, "text": message, "parse_mode": "Markdown"}
+        if isinstance(reply_to_message_id, int) and not isinstance(reply_to_message_id, bool):
+            payload["reply_parameters"] = {
+                "message_id": reply_to_message_id,
+                "allow_sending_without_reply": True,
+            }
         try:
             resp = _http_client.post(url, json=payload)
             if resp.status_code == 400 and "can't parse entities" in resp.text:
@@ -394,12 +409,19 @@ class TelegramAlertService:
                 resp = _http_client.post(url, json=payload)
             if resp.status_code == 200:
                 logger.info("Telegram channel post sent")
-                return True
+                try:
+                    message_id = resp.json()["result"]["message_id"]
+                except Exception:
+                    message_id = None
+                if isinstance(message_id, int) and not isinstance(message_id, bool):
+                    return message_id
+                logger.warning("Telegram channel post sent but the reply had no message id")
+                return 0  # posted; no id to give back (0 is falsy, so callers must test `is not None`)
             logger.error(f"Telegram channel post failed: {resp.status_code} {resp.text}")
-            return False
+            return None
         except Exception:
             logger.exception("Error posting to the Telegram channel")
-            return False
+            return None
 
     def send_order_alert(
         self,

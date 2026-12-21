@@ -68,6 +68,9 @@ notification_model = api.model(
             description="Post to the channel in TELEGRAM_CHANNEL_ID instead of a user (fork-only)",
             default=False,
         ),
+        "reply_to_message_id": fields.Integer(
+            description="Channel post only: reply to this earlier channel message (fork-only)"
+        ),
         "priority": fields.Integer(description="Priority (1-10)", default=5),
         "wait_for_delivery": fields.Boolean(
             description="Wait for delivery confirmation (default: false, returns immediately)",
@@ -524,20 +527,26 @@ class SendNotification(Resource):
                         ),
                         400,
                     )
+                reply_to = data.get("reply_to_message_id")
+                if isinstance(reply_to, bool) or not isinstance(reply_to, int) or reply_to <= 0:
+                    reply_to = None
                 if data.get("wait_for_delivery", False):
-                    sent = telegram_alert.send_channel_sync(message)
-                    return make_response(
-                        jsonify(
-                            {
-                                "status": "success" if sent else "error",
-                                "message": "Posted to the channel"
-                                if sent
-                                else "The channel post failed. Check that the bot is an admin of the channel.",
-                            }
-                        ),
-                        200 if sent else 502,
+                    message_id = telegram_alert.send_channel_sync(
+                        message, reply_to_message_id=reply_to
                     )
-                alert_executor.submit(telegram_alert.send_channel_sync, message)
+                    sent = message_id is not None
+                    body = {
+                        "status": "success" if sent else "error",
+                        "message": "Posted to the channel"
+                        if sent
+                        else "The channel post failed. Check that the bot is an admin of the channel.",
+                    }
+                    if message_id:
+                        body["message_id"] = message_id
+                    return make_response(jsonify(body), 200 if sent else 502)
+                alert_executor.submit(
+                    telegram_alert.send_channel_sync, message, reply_to_message_id=reply_to
+                )
                 return make_response(
                     jsonify({"status": "success", "message": "Channel post queued"}), 200
                 )
