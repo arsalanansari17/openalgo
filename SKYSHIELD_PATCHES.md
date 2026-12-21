@@ -65,7 +65,7 @@ verify in production, then PR upstream.
 - **Problem**: a channel post gave back only success or failure, so a later post could not be linked to the one it follows (for example an exit to its entry).
 - **Fix**: `send_channel_sync` returns the Telegram `message_id` (`None` when nothing was posted; `0` if Telegram accepted it but sent no id, so callers test `is not None`). With `reply_to_message_id` the post is sent with `reply_parameters` and `allow_sending_without_reply`, so a deleted target posts as a plain message instead of failing. A non-integer, boolean or non-positive target is ignored. The reply field survives the Markdown retry. `/notify` with `"channel": true, "wait_for_delivery": true` returns `message_id`; the queued path still returns no id.
 - **Fork-only**: extends the channel feature above; no upstream issue.
-- **Verified on**: `test_telegram_channel.py` 8 pass (4 new), `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. Not deployed yet.
+- **Verified on**: `test_telegram_channel.py` 8 pass (4 new), `test_telegram_api_contract.py` and `test_telegram_alerts.py` pass. **Deployed** acc4 2026-12-21 12:55 IST (`9cb8dc1d4`, git pull, backup `db/openalgo.db.bak-20261221-msgid`, service restarted, answers HTTP 200). No test post made (it would show in the channel).
 
 ## 2026-11-29 - Telegram: `/api/v1/telegram/notify` can post to a channel
 
